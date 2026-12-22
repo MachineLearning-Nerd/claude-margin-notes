@@ -1,0 +1,11 @@
+{
+  "name": "margin-notes",
+  "version": "0.1.0",
+  "description": "Comment on selected text in any chat message, then send every comment to Claude at once",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "Dinesh Jinjala"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/MachineLearning-Nerd/claude-margin-notes"
+}

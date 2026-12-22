@@ -1,0 +1,5 @@
+{
+  "name": "margin-notes",
+  "owner": { "name": "Dinesh Jinjala" },
+  "plugins": [{ "name": "margin-notes", "source": "./" }]
+}
