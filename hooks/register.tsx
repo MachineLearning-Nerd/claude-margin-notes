@@ -1,16 +1,14 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Draft, Note, Quote, Tag } from '../types'
-import { COLOR, ICON, lookOf } from './look'
+import { COLOR, iconsOf, lookOf } from './look'
+import type { Icons } from './look'
 import { placeNotes, toPrompt } from './place'
 
 const PANE = 'margin-notes'
 const notes = atom({ plugin: 'margin-notes', key: 'notes' } as const, [])
 const draft = atom({ plugin: 'margin-notes', key: 'draft' } as const, null, { shape: 'draft-2' })
-// The engine keeps reporting a selection after it was used, so without this the
-// next `a` typed at the prompt would quote it again.
-const lastQuoted = atom({ plugin: 'margin-notes', key: 'lastQuoted' } as const, null)
 
 const SEND_KEY = 'ctrl+x s'
 
@@ -18,14 +16,26 @@ const SEND_KEY = 'ctrl+x s'
 // while drawing, so that typing doesn't redraw the pane.
 const typed = atom({ plugin: 'margin-notes', key: 'typed' } as const, '')
 
-const isSame = (a: Quote | null, b: Quote | null) =>
-  a?.text === b?.text && a?.messageId === b?.messageId
-
 const selectedQuote = async ($: EngineInterface): Promise<Quote | null> => {
   const selection = await $.ui.selection()
   const text = selection?.text.trim()
   if (!text) return null
   return selection?.requestId ? { text, messageId: selection.requestId } : { text }
+}
+
+// The engine keeps reporting a selection after it was used, so without this the
+// next `a` typed at the prompt would quote it again. Selecting the same text again
+// passes through shorter selections, and seeing one of those ends the wait.
+let usedText: string | undefined
+let watch: Timer | undefined
+const ignoreUntilReselected = ($: EngineInterface, text: string) => {
+  usedText = text
+  watch?.cancel()
+  watch = $.clock.every(50, async () => {
+    if ((await selectedQuote($))?.text === usedText) return
+    usedText = undefined
+    watch?.cancel()
+  })
 }
 
 const openPane = ($: EngineInterface) =>
@@ -83,7 +93,7 @@ const openDraft = async ($: EngineInterface, quote: Quote, editing?: Note) => {
 
 const startDraft = async ($: EngineInterface, quote: Quote) => {
   await openDraft($, quote)
-  await update($, lastQuoted, () => quote)
+  ignoreUntilReselected($, quote.text)
 }
 
 const sendNotes = async ($: EngineInterface) => {
@@ -100,7 +110,30 @@ const sendNotes = async ($: EngineInterface) => {
   $.ui.toast('Your comments were not sent, so they are back in the list')
 }
 
-export const register: Register = on => {
+// How tall each commented message is drawn, for `show`.
+const messageRows = new Map<string, number>()
+
+const marker = (
+  { Box, Text }: Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text'>,
+  note: Note,
+  icons: Icons,
+  hasGap: boolean,
+) => {
+  const { icon, color, name } = lookOf(note, icons)
+  return (
+    <Box key={`marker:${note.id}`} paddingLeft={2} marginTop={hasGap ? 1 : 0}>
+      <Text color={COLOR.text}>
+        <Text bold color={color}>{`▎ ${icon} ${name} `}</Text>
+        {note.isSent && <Text color={COLOR.green}>{`${icons.sent} sent `}</Text>}
+        {note.comment}
+      </Text>
+    </Box>
+  )
+}
+
+export const register: Register = (on, options) => {
+  const icons = iconsOf(options.icons)
+
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'notes', description: 'Show or hide your comments on this chat' })
     return next(e)
@@ -116,7 +149,7 @@ export const register: Register = on => {
   on('ui.key', { component: 'Prompt', key: 'a' }, async ($, e, next) => {
     if (e.ctrl || e.meta || e.shift) return next(e)
     const quote = await selectedQuote($)
-    if (!quote || isSame(quote, await read($, lastQuoted))) return next(e)
+    if (!quote || quote.text === usedText) return next(e)
     if ((await $.prompt.read()).text !== '') return next(e)
 
     await startDraft($, quote)
@@ -133,29 +166,33 @@ export const register: Register = on => {
     const here = (await read($, notes)).filter(
       ({ quote }) => !quote.messageId || quote.messageId === e.requestId,
     )
-    if (here.length === 0) return next(e)
-    return next({ ...e, props: { ...e.props, text: placeNotes(e.props.text, here) } })
+    const [first, ...rest] = placeNotes(e.props.text, here)
+    if (!first || (first.notes.length === 0 && rest.length === 0)) return next(e)
+    if (e.props.onScreen) messageRows.set(e.requestId, e.props.onScreen.of)
+    const { Box, Text, Markdown } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column">
+        {await next({ ...e, props: { ...e.props, text: first.text } })}
+        {first.notes.map((note, i) => marker({ Box, Text }, note, icons, i === 0))}
+        {rest.map(part => (
+          <Box flexDirection="column" marginTop={1}>
+            <Box paddingLeft={2}><Markdown text={part.text} /></Box>
+            {part.notes.map((note, i) => marker({ Box, Text }, note, icons, i === 0))}
+          </Box>
+        ))}
+      </Box>
+    )
   })
 
   on('ui.render', { component: ['ToolResult', 'UserMessage'] }, async ($, e, next) => {
     const here = (await read($, notes)).filter(({ quote }) => quote.messageId === e.requestId)
     if (here.length === 0) return next(e)
+    if (e.props.onScreen) messageRows.set(e.requestId, e.props.onScreen.of)
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">
         {await next(e)}
-        {here.map(note => {
-          const { icon, color, name } = lookOf(note)
-          return (
-            <Box key={`marker:${note.id}`} paddingLeft={2}>
-              <Text color={COLOR.text}>
-                {note.isSent && <Text color={COLOR.green}>{`${ICON.sent} sent `}</Text>}
-                <Text bold color={color}>{`▎ ${icon} ${name} `}</Text>
-                {note.comment}
-              </Text>
-            </Box>
-          )
-        })}
+        {here.map(note => marker({ Box, Text }, note, icons, false))}
       </Box>
     )
   })
@@ -164,7 +201,9 @@ export const register: Register = on => {
     const elements = $.ui.resolve(e)
     const { Box, Text, Button } = elements
     const Input = 'Input' in elements ? elements.Input : undefined
-    const unsent = (await read($, notes)).filter(note => !note.isSent)
+    const all = await read($, notes)
+    const unsent = all.filter(note => !note.isSent)
+    const sent = all.filter(note => note.isSent).reverse()
     const current = await read($, draft)
 
     const annotate = async () => {
@@ -190,23 +229,38 @@ export const register: Register = on => {
       </Box>
     )
 
+    // Claude Code scrolls to whole messages only, and shows the top of a tall one.
+    const show = async (messageId: string) => {
+      const { deny } = await $.ui.scroll({ to: { requestId: messageId }, block: 'center' })
+      if (deny) $.ui.toast('Could not scroll to that message')
+      else if ((messageRows.get(messageId) ?? 0) > e.props.scroll.bodyRows)
+        $.ui.toast('This message is long, so your comment may be further down')
+    }
+
     const label = (icon: string, text: string, color: string, hoverColor?: string) => (
       <Text color={color} {...(hoverColor ? { hover: { color: hoverColor } } : {})}>
         {`${icon} ${text}`}
       </Text>
     )
 
+    const showButton = ({ id, quote: { messageId } }: Note) =>
+      messageId && (
+        <Button key={`show:${id}`} plain onPress={() => show(messageId)}>
+          {label(icons.show, 'show', COLOR.muted)}
+        </Button>
+      )
+
     return (
       <Box flexDirection="column" paddingX={1}>
         <Box justifyContent="space-between" marginBottom={1}>
-          <Text bold color={COLOR.mauve}>{`${ICON.comment} Comments`}</Text>
-          <Text color={COLOR.muted}>{unsent.length === 0 ? '' : `${unsent.length} to send · ${SEND_KEY}`}</Text>
+          <Text bold color={COLOR.mauve}>{`${icons.comment} Comments`}</Text>
+          <Text color={COLOR.muted}>{unsent.length > 0 ? `${unsent.length} to send · ${SEND_KEY}` : sent.length > 0 ? `${sent.length} sent` : ''}</Text>
         </Box>
 
         {current && (
           <Box flexDirection="column" borderStyle="round" borderColor={COLOR.mauve} paddingX={1} marginBottom={1}>
             <Text bold color={COLOR.mauve}>
-              {current.editing ? `${ICON.edit} Edit ${lookOf(current.editing).name}` : `${ICON.comment} New comment`}
+              {current.editing ? `${icons.edit} Edit ${lookOf(current.editing, icons).name}` : `${icons.comment} New comment`}
             </Text>
             <Box marginY={1}>{quoteBlock(current.quote.text, 4)}</Box>
             {Input ? (
@@ -226,19 +280,19 @@ export const register: Register = on => {
             )}
             <Box marginTop={1} gap={1}>
               <Button key="fix" onPress={async () => save(await read($, typed), 'fix')}>
-                {label(ICON.fix, 'fix', COLOR.peach)}
+                {label(icons.fix, 'fix', COLOR.peach)}
               </Button>
               <Button key="explain" onPress={async () => save(await read($, typed), 'explain')}>
-                {label(ICON.explain, 'explain', COLOR.blue)}
+                {label(icons.explain, 'explain', COLOR.blue)}
               </Button>
               <Button key="cancel" plain onPress={() => update($, draft, () => null)}>
-                {label(ICON.cancel, 'cancel', COLOR.muted)}
+                {label(icons.cancel, 'cancel', COLOR.muted)}
               </Button>
             </Box>
           </Box>
         )}
 
-        {!current && unsent.length === 0 && (
+        {!current && all.length === 0 && (
           <Box flexDirection="column" borderStyle="round" borderColor={COLOR.border} paddingX={1} paddingY={1} gap={1}>
             <Text bold>No comments yet</Text>
             <Box flexDirection="column">
@@ -249,31 +303,23 @@ export const register: Register = on => {
           </Box>
         )}
 
-        {unsent.length > 0 && (
+        {all.length > 0 && (
           <Box flexDirection="column" overflowY="scroll">
             {unsent.map(note => note.id !== current?.editing?.id && (
               <Box
                 key={`note:${note.id}`}
                 flexDirection="column"
                 borderStyle="round"
-                borderColor={note.tag ? lookOf(note).color : COLOR.border}
+                borderColor={note.tag ? lookOf(note, icons).color : COLOR.border}
                 hover={{ borderColor: COLOR.mauve }}
                 paddingX={1}
               >
                 <Box justifyContent="space-between">
-                  <Text bold color={lookOf(note).color}>{`${lookOf(note).icon} ${lookOf(note).name}`}</Text>
+                  <Text bold color={lookOf(note, icons).color}>{`${lookOf(note, icons).icon} ${lookOf(note, icons).name}`}</Text>
                   <Box gap={2}>
-                    {note.quote.messageId && (
-                      <Button
-                        key={`show:${note.id}`}
-                        plain
-                        onPress={() => $.ui.scroll({ to: { requestId: note.quote.messageId! }, block: 'center' })}
-                      >
-                        {label(ICON.show, 'show', COLOR.muted)}
-                      </Button>
-                    )}
+                    {showButton(note)}
                     <Button key={`edit:${note.id}`} plain onPress={() => edit(note)}>
-                      {label(ICON.edit, 'edit', COLOR.muted)}
+                      {label(icons.edit, 'edit', COLOR.muted)}
                     </Button>
                     <Box key={`delete-area:${note.id}`}>
                       <Button
@@ -281,13 +327,33 @@ export const register: Register = on => {
                         plain
                         onPress={() => setNotes($, list => list.filter(one => one.id !== note.id))}
                       >
-                        {label(ICON.delete, 'delete', COLOR.muted, COLOR.red)}
+                        {label(icons.delete, 'delete', COLOR.muted, COLOR.red)}
                       </Button>
                     </Box>
                   </Box>
                 </Box>
                 {quoteBlock(note.quote.text, 2)}
                 {note.comment !== '' && <Box marginTop={1}><Text color={COLOR.text}>{note.comment}</Text></Box>}
+              </Box>
+            ))}
+            {sent.map(note => (
+              <Box
+                key={`sent:${note.id}`}
+                flexDirection="column"
+                borderStyle="round"
+                borderColor={COLOR.border}
+                hover={{ borderColor: COLOR.mauve }}
+                paddingX={1}
+              >
+                <Box justifyContent="space-between">
+                  <Text>
+                    <Text color={COLOR.green}>{`${icons.sent} sent `}</Text>
+                    <Text bold color={lookOf(note, icons).color}>{`${lookOf(note, icons).icon} ${lookOf(note, icons).name}`}</Text>
+                  </Text>
+                  {showButton(note)}
+                </Box>
+                {quoteBlock(note.quote.text, 1)}
+                {note.comment !== '' && <Text color={COLOR.muted} maxLines={2}>{note.comment}</Text>}
               </Box>
             ))}
           </Box>
@@ -297,11 +363,11 @@ export const register: Register = on => {
           <Box marginTop={1} gap={2}>
             {unsent.length > 0 && (
               <Button key="send" hotkey="s" variant="primary" onPress={() => sendNotes($)}>
-                {label(ICON.send, `Send ${unsent.length}`, COLOR.green)}
+                {label(icons.send, `Send ${unsent.length}`, COLOR.green)}
               </Button>
             )}
             <Button key="annotate" hotkey="a" plain onPress={annotate}>
-              {label(ICON.add, unsent.length > 0 ? 'add' : 'comment on selection', COLOR.muted)}
+              {label(icons.add, unsent.length > 0 ? 'add' : 'comment on selection', COLOR.muted)}
             </Button>
             {unsent.length > 0 && (
               <Button
@@ -313,13 +379,13 @@ export const register: Register = on => {
                   $.ui.toast(isCopied ? 'Comments copied' : 'Could not copy the comments')
                 }}
               >
-                {label(ICON.copy, 'copy', COLOR.muted)}
+                {label(icons.copy, 'copy', COLOR.muted)}
               </Button>
             )}
             {unsent.length > 0 && (
               <Box key="clear-area">
                 <Button key="clear" plain onPress={() => setNotes($, list => list.filter(note => note.isSent))}>
-                  {label(ICON.clear, 'clear', COLOR.muted, COLOR.red)}
+                  {label(icons.clear, 'clear', COLOR.muted, COLOR.red)}
                 </Button>
               </Box>
             )}

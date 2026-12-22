@@ -13,7 +13,7 @@ export const COLOR = {
 } as const
 
 // Drawn only by a Nerd Font; other fonts show an empty box.
-export const ICON = {
+const NERD_FONT = {
   comment: '\uf075',
   fix: '\uf0ad',
   explain: '\uf0eb',
@@ -26,11 +26,30 @@ export const ICON = {
   copy: '\uf0c5',
   clear: '\uf12d',
   cancel: '\uf00d',
-} as const
+}
+
+export type Icons = typeof NERD_FONT
+
+const STANDARD: Icons = {
+  comment: '💬',
+  fix: '🔧',
+  explain: '💡',
+  show: '→',
+  edit: '✎',
+  delete: '×',
+  send: '↑',
+  sent: '✓',
+  add: '+',
+  copy: '≡',
+  clear: '×',
+  cancel: '×',
+}
+
+export const iconsOf = (setting: unknown) => (setting === 'standard' ? STANDARD : NERD_FONT)
 
 const TAG_COLOR = { fix: COLOR.peach, explain: COLOR.blue } as const
 
-export const lookOf = ({ tag }: Pick<Note, 'tag'>) =>
+export const lookOf = ({ tag }: Pick<Note, 'tag'>, icons: Icons) =>
   tag
-    ? { icon: ICON[tag], color: TAG_COLOR[tag], name: tag }
-    : { icon: ICON.comment, color: COLOR.mauve, name: 'comment' }
+    ? { icon: icons[tag], color: TAG_COLOR[tag], name: tag }
+    : { icon: icons.comment, color: COLOR.mauve, name: 'comment' }

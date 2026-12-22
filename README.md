@@ -19,7 +19,7 @@ Answer `y` to add the marketplace, then pick a scope. From a shell, use `claude 
 You need:
 
 - **Fullscreen mode.** Run `/tui fullscreen` to turn it on. Selecting text doesn't reach the plugin without it.
-- **A [Nerd Font](https://www.nerdfonts.com) in your terminal**, for the icons. Without one they show as empty boxes, but everything still works.
+- **A [Nerd Font](https://www.nerdfonts.com) in your terminal**, for the default icons. If they show as empty boxes, run `/config` and set this plugin's **Icons** to `standard`, which works in any font.
 
 ## Use it
 
@@ -38,7 +38,7 @@ You need:
 
 ### See every comment in one place
 
-Comments show in the chat and in the pane. `show` scrolls to the message, `edit` reopens the comment, and `delete` removes it.
+Comments show in the chat and in the pane. `show` scrolls to the message in the chat, `edit` reopens the comment, and `delete` removes it.
 
 ![Three comments in the chat and in the pane beside it](docs/overview.png)
 
@@ -48,23 +48,29 @@ These comments appear below the whole block.
 
 <img src="docs/diff.png" width="760" alt="A comment below a diff">
 
+### Check what Claude did with each one
+
+Sent comments get a check mark and stay in the chat and in the pane, newest first. Use `show` to go back to the message.
+
+![Claude's answers beside the list of sent comments](docs/sent.png)
+
+Comments are saved with the conversation, so they come back when you resume it.
+
 ### What Claude receives
 
 ```
 My comments on your messages in this session:
 
 1.
-> I used any
+> no size limit
 
-Fix: Add a User type instead
+Explain: What if it keeps growing?
 
 2.
-> separate cleanup step
+> 5 * 60 * 1000
 
-Explain: What if they never come back?
+Fix: Name this constant
 ```
-
-Sent comments stay in the chat with a check mark. Comments are saved with the conversation, so they come back when you resume it.
 
 ## Keys
 
@@ -82,6 +88,7 @@ Sent comments stay in the chat with a check mark. Comments are saved with the co
 
 - **`a` just types a letter.** You are not in fullscreen mode, or the prompt already has text. Run `/tui fullscreen`, and check that `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN` isn't set in your shell.
 - **Typing goes to the prompt after you click `edit`.** The prompt had text in it. Click the comment field once.
+- **`show` stops at the top of a long reply.** Claude Code can only scroll to whole messages, so scroll down to your comment.
 - **No comment shows under a collapsed line** such as `Read 1 file`. It is still in the pane and is still sent.
 
 ## Change the look

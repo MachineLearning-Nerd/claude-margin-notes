@@ -9,7 +9,6 @@ declare module 'claude-code' {
       notes: Note[]
       draft: Shaped<Draft | null>
       typed: string
-      lastQuoted: Quote | null
     }
   }
 }

@@ -1,5 +1,4 @@
 import type { Note } from '../types'
-import { ICON, lookOf } from './look'
 
 // A selection is what the terminal drew and a message is markdown, so both are
 // reduced to bare words before comparing.
@@ -33,27 +32,20 @@ const bestBlock = (blocks: string[], quote: string) => {
   return best === 0 ? -1 : scores.indexOf(best)
 }
 
-const toMarker = ({ tag, comment, isSent }: Note) =>
-  [isSent && `${ICON.sent} sent`, lookOf({ tag }).icon, tag && `**${tag}**`, comment]
-    .filter(Boolean)
-    .join(' ')
-    .split('\n')
-    .map(line => `> ${line}`)
-    .join('\n')
-
+// Cuts a message after every block that has comments: each part is markdown and
+// the comments drawn below it.
 export const placeNotes = (markdown: string, notes: Note[]) => {
   const blocks = splitBlocks(markdown)
-  const placed = notes
-    .map(note => ({ note, at: bestBlock(blocks, note.quote.text) }))
-    .filter(({ at }) => at >= 0)
-  if (placed.length === 0) return markdown
-
-  return blocks
-    .flatMap((block, i) => [
-      block,
-      ...placed.filter(({ at }) => at === i).map(({ note }) => toMarker(note)),
-    ])
-    .join('\n\n')
+  const placed = notes.map(note => ({ note, at: bestBlock(blocks, note.quote.text) }))
+  const parts: { text: string; notes: Note[] }[] = []
+  let start = 0
+  blocks.forEach((_, i) => {
+    const here = placed.filter(({ at }) => at === i).map(({ note }) => note)
+    if (here.length === 0 && i < blocks.length - 1) return
+    parts.push({ text: blocks.slice(start, i + 1).join('\n\n'), notes: here })
+    start = i + 1
+  })
+  return parts
 }
 
 const request = ({ tag, comment }: Note) => {

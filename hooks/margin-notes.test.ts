@@ -1,6 +1,5 @@
 import { expect, test } from 'claude-code/testing'
 
-import { ICON } from './look'
 import { placeNotes } from './place'
 
 const PANE = {
@@ -48,6 +47,22 @@ test('a comment is added, edited and sent', async ($, on) => {
   expect(sent).toHaveLength(1)
   expect(sent[0]).toContain('> Use a global cache\n\nPass it in')
   expect(await ui.find({ key: 'send' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^1 sent$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Pass it in$/ })).toBeDefined()
+  expect(await ui.find({ key: 'show:1' })).toBeDefined()
+  expect(await ui.find({ key: 'edit:1' })).toBeUndefined()
+})
+
+test('standard icons need no Nerd Font', { options: { icons: 'standard' } }, async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.selection', () => ({ value: { text: 'Use a global cache', requestId: 'r1' } }))
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'annotate' })
+  await ui.press({ key: 'fix' })
+
+  expect(await ui.find({ type: 'Text', text: /^🔧 fix$/ })).toBeDefined()
+  expect(await ui.find({ text: /[\ue000-\uf8ff]/ })).toBeUndefined()
 })
 
 test('a comment on a diff shows under it, and stays there as sent', async ($, on) => {
@@ -73,7 +88,7 @@ test('a comment on a diff shows under it, and stays there as sent', async ($, on
   await before.unmount()
   await pane.press({ key: 'send' })
   const after = await mountResult('tool-1')
-  expect(await after.find({ type: 'Text', text: /sent .*comment use let/ })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: /comment .*sent use let/ })).toBeDefined()
   expect(await pane.find({ key: 'send' })).toBeUndefined()
 })
 
@@ -175,7 +190,8 @@ test('a tag saves with or without a comment, and an edit keeps it', async ($, on
 
 test('a comment lands under the paragraph matching most of the quote', () => {
   const text = 'Run it.\n\nFirst.\n\nRun it.\nThen **stop** it.'
-  expect(placeNotes(text, [note(1, 'Run it.\nThen stop it.', 'why?')])).toBe(`${text}\n\n> ${ICON.comment} why?`)
+  const why = note(1, 'Run it.\nThen stop it.', 'why?')
+  expect(placeNotes(text, [why])).toEqual([{ text, notes: [why] }])
 })
 
 test('a comment on a table row, a link or a code block with blank lines is placed', () => {
@@ -183,10 +199,14 @@ test('a comment on a table row, a link or a code block with blank lines is place
   const code = '```ts\nconst a = 1\n\nconst b = 2\n```'
   const link = 'See [the docs](https://x.y).'
   const text = [table, code, link].join('\n\n')
-  const out = placeNotes(text, [note(1, '│ Yours │ off │', 'A'), note(2, 'const b = 2', 'B'), note(3, 'See the docs.', 'C')])
-  expect(out).toBe([table, `> ${ICON.comment} A`, code, `> ${ICON.comment} B`, link, `> ${ICON.comment} C`].join('\n\n'))
+  const [a, b, c] = [note(1, '│ Yours │ off │', 'A'), note(2, 'const b = 2', 'B'), note(3, 'See the docs.', 'C')]
+  expect(placeNotes(text, [a, b, c])).toEqual([
+    { text: table, notes: [a] },
+    { text: code, notes: [b] },
+    { text: link, notes: [c] },
+  ])
 })
 
 test('a quote found nowhere leaves the message alone', () => {
-  expect(placeNotes('Hello.', [note(1, 'absent', 'x')])).toBe('Hello.')
+  expect(placeNotes('Hello.', [note(1, 'absent', 'x')])).toEqual([{ text: 'Hello.', notes: [] }])
 })
