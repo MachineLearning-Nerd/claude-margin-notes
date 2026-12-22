@@ -47,10 +47,28 @@ test('a comment is added, edited and sent', async ($, on) => {
   expect(sent).toHaveLength(1)
   expect(sent[0]).toContain('> Use a global cache\n\nPass it in')
   expect(await ui.find({ key: 'send' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /^1 sent$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: / 1 sent$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^Pass it in$/ })).toBeDefined()
   expect(await ui.find({ key: 'show:1' })).toBeDefined()
   expect(await ui.find({ key: 'edit:1' })).toBeUndefined()
+})
+
+test('clearing sent comments keeps the ones still to send', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: true as const } }))
+  on('ui.selection', () => ({ value: { text: 'Use a global cache', requestId: 'r1' } }))
+  on('prompt.submit', ($, e) => ({ text: e.text }))
+
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'annotate' })
+  await type(ui, 'already sent')
+  await ui.press({ key: 'send' })
+  await ui.press({ key: 'annotate' })
+  await type(ui, 'still to send')
+  await ui.press({ key: 'clear-sent' })
+
+  expect(await ui.find({ type: 'Text', text: /^already sent$/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^still to send$/ })).toBeDefined()
+  expect(await ui.find({ key: 'clear-sent' })).toBeUndefined()
 })
 
 test('standard icons need no Nerd Font', { options: { icons: 'standard' } }, async ($, on) => {

@@ -254,7 +254,7 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column" paddingX={1}>
         <Box justifyContent="space-between" marginBottom={1}>
           <Text bold color={COLOR.mauve}>{`${icons.comment} Comments`}</Text>
-          <Text color={COLOR.muted}>{unsent.length > 0 ? `${unsent.length} to send · ${SEND_KEY}` : sent.length > 0 ? `${sent.length} sent` : ''}</Text>
+          <Text color={COLOR.muted}>{unsent.length > 0 ? `${unsent.length} to send · ${SEND_KEY}` : ''}</Text>
         </Box>
 
         {current && (
@@ -356,6 +356,15 @@ export const register: Register = (on, options) => {
                 {note.comment !== '' && <Text color={COLOR.muted} maxLines={2}>{note.comment}</Text>}
               </Box>
             ))}
+            {/* Below the cards: the first button in the pane gets the keyboard after a send. */}
+            {sent.length > 0 && (
+              <Box key="clear-sent-area" justifyContent="space-between" paddingX={2}>
+                <Text color={COLOR.green}>{`${icons.sent} ${sent.length} sent`}</Text>
+                <Button key="clear-sent" plain onPress={() => setNotes($, list => list.filter(note => !note.isSent))}>
+                  {label(icons.clear, 'clear sent', COLOR.muted, COLOR.red)}
+                </Button>
+              </Box>
+            )}
           </Box>
         )}
 
