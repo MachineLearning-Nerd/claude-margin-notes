@@ -1,6 +1,6 @@
 {
   "name": "margin-notes",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Comment on selected text in any chat message, then send every comment to Claude at once",
   "types": "./types/index.d.ts",
   "author": {

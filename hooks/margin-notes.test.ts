@@ -1,6 +1,8 @@
+import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { placeNotes } from './place'
+import { register } from './register'
 
 const PANE = {
   plugin: 'margin-notes',
@@ -51,6 +53,42 @@ test('a comment is added, edited and sent', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /^Pass it in$/ })).toBeDefined()
   expect(await ui.find({ key: 'show:1' })).toBeDefined()
   expect(await ui.find({ key: 'edit:1' })).toBeUndefined()
+})
+
+// Claude Code only draws the pane in a narrow window if it opens before the key is
+// answered. The test kit can't press a prompt key, so this calls the hook itself.
+test('pressing a opens the pane before the key is answered', async () => {
+  type KeyHook = ($: unknown, e: { key: string }, next: () => Promise<unknown>) => Promise<unknown>
+  const hooks: Record<string, KeyHook> = {}
+  const on = (event: string, matcher: { key?: string }, hook: KeyHook) => {
+    if (event === 'ui.key') hooks[matcher.key ?? ''] = hook
+  }
+  register(on as unknown as On, {})
+
+  let isOpened = false
+  const state = new Map<string, { value: unknown; version: number }>()
+  const $ = {
+    clock: { every: () => ({ cancel: () => undefined }) },
+    prompt: { read: async () => ({ text: '', cursor: 0 }) },
+    state: {
+      get: async ({ key }: { key: string }) => state.get(key) ?? { value: undefined, version: 0 },
+      set: async ({ key }: { key: string }, value: unknown) => {
+        state.set(key, { value, version: 1 })
+        return { isSet: true, version: 1 }
+      },
+    },
+    ui: {
+      selection: async () => ({ text: 'Use a global cache', requestId: 'r1' }),
+      open: async () => {
+        isOpened = true
+        return { isPlaced: true }
+      },
+      focus: async () => ({}),
+    },
+  }
+
+  expect(await hooks.a?.($, { key: 'a' }, async () => 'passed on')).toEqual({})
+  expect(isOpened).toBe(true)
 })
 
 test('clearing sent comments keeps the ones still to send', async ($, on) => {

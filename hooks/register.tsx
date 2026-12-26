@@ -153,7 +153,7 @@ export const register: Register = (on, options) => {
     if ((await $.prompt.read()).text !== '') return next(e)
 
     await startDraft($, quote)
-    void focusComment($)
+    await focusComment($)
     return {}
   })
 
